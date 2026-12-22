@@ -27,9 +27,11 @@ You can check the readme.md in the load_data file
 
 ## Training
 
-The examples below use Llama. For Qwen2.5, see [Qwen soft prompts](#qwen-soft-prompts) before training.
+### Qwen soft prompts
 
+Before training Qwen2.5-7B-Instruct, see the [token ID check and workaround](docs/qwen/) for garbled memory and reasoning markers.
 
+### Training options
 
 The `train.sh` script can be used for (parameter-efficient) fine-tuning a pre-trained language model with CoT data. The accuracy evaluation has been built in the training loop. If performing parameter-efficient fine-tuning, only the adapters and the newly added token embeddings will be saved in the checkpoint in `./checkpoints`.
 
@@ -141,28 +143,6 @@ CUDA_VISIBLE_DEVICES=2 python train.py \
     --int8_training True \
 ```
 ### For the LoRA and planning token baseline, we use normal data from the original dataset with a simple reasoning step (by self-distillation or GPT4-o-Mini). To demonstrate the effectiveness of our result, we should see the ablation study in our paper.
-
-### Qwen soft prompts
-
-If you see Thai text or `�` where `<memory_0>` or `<reason_0>` should appear, check the token IDs first. For `Qwen/Qwen2.5-7B-Instruct`, the tokenizer assigns new IDs starting at `151665`, but this repository appends trainable input and output rows starting at `152064`. The 399-row gap makes the new IDs bypass the trainable rows. Changing precision alone leaves that gap in place.
-
-**Workaround for a fresh run.** Use a Qwen2.5-compatible Transformers version. In `model/load_model.py`, insert the following inside `if n_tokens > 0:`, immediately before `orig_vocab_size` is computed. This example assumes the exact Hub model ID and the original, unmodified base tokenizer.
-
-```python
-if kwargs["pretrained_model_name_or_path"] == "Qwen/Qwen2.5-7B-Instruct":
-    from transformers import AutoTokenizer
-
-    base_size = len(AutoTokenizer.from_pretrained(kwargs["pretrained_model_name_or_path"]))
-    model.resize_token_embeddings(base_size)
-    assert model.get_input_embeddings().weight.shape[0] == base_size
-    assert model.get_output_embeddings().weight.shape[0] == base_size
-```
-
-Let the existing loader append the prompt rows. With 3 general and 4 special tokens per type in `memory` mode, the 19 IDs should span `151665–151683` and the logits should have width `151684`.
-
-Use the same base model and alignment when reloading for evaluation. Restore the saved tokenizer, adapter and prompt weights together. Retrain adapters created with the old mapping. Resizing at evaluation time alone cannot recover missed training updates.
-
-A small Qwen model with the full tokenizer passed checks for gradient flow, marker generation and checkpoint reload. A full 7B training run remains unverified.
 
 ## Evaluation
 
