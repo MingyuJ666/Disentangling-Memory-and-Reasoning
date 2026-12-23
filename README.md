@@ -142,7 +142,6 @@ CUDA_VISIBLE_DEVICES=2 python train.py \
     --lora_module mlp \
     --int8_training True \
 ```
-### For the LoRA and planning token baseline, we use normal data from the original dataset with a simple reasoning step (by self-distillation or GPT4-o-Mini). To demonstrate the effectiveness of our result, we should see the ablation study in our paper.
 
 ## Evaluation
 
