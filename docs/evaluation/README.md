@@ -19,3 +19,7 @@ These counts come from the [November 2024 prediction files](https://github.com/M
 ## Interpreting the scores
 
 The [repository README](../../README.md#evaluation) describes selecting the epoch with the highest `eval_acc` during training. The standalone prediction files do not reproduce all scores in Table 1. Matching a published score to a specific run requires its checkpoint, evaluation settings, and `trainer_state.json`.
+
+## Training data for the LoRA baseline
+
+For the LoRA baseline in Table 1, we used the original benchmark datasets with simple reasoning steps generated through self-distillation or GPT-4o-mini. This baseline did not use our proposed memory–reasoning annotated training data.
