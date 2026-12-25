@@ -31,7 +31,7 @@ You can check the readme.md in the load_data file
 
 **Fixed in [`b471775`](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/commit/b471775).** Qwen2.5-7B-Instruct now uses the correct token IDs for `<memory_0>` and `<reason_0>` during training and evaluation. This resolves the garbled markers reported in [issue #1](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/issues/1).
 
-Follow the [Qwen setup and training instructions](docs/qwen/) using `requirements-qwen.txt` in a separate environment. If you trained with the misaligned IDs, retrain from the base model.
+Follow the [Qwen setup and training instructions](docs/qwen/) using `requirements-qwen.txt` in a separate environment.
 
 ### Training options
 
