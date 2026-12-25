@@ -18,7 +18,9 @@ These counts come from the [November 2024 prediction files](https://github.com/M
 
 ## Interpreting the scores
 
-The [repository README](../../README.md#evaluation) describes selecting the epoch with the highest `eval_acc` during training. The standalone prediction files do not reproduce all scores in Table 1. Matching a published score to a specific run requires its checkpoint, evaluation settings, and `trainer_state.json`.
+We used **`eval.py`** to compute the scores reported for our method in Table 1, while the training curves in Appendix D.2 show `eval_acc` computed by the trainer’s built-in evaluation loop using its own sampling and generation settings.
+
+Training-time evaluation is used to monitor model performance throughout fine-tuning and guide checkpoint selection. Standalone evaluation independently assesses saved checkpoints using configurable evaluation sample sizes and generation parameters.
 
 ## Training data for the LoRA baseline
 
