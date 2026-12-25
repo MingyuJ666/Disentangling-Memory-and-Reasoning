@@ -2,13 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Example: MODEL=llama3 bash train.sh
-# Use the same MODEL for training and evaluation. Full Hub IDs and local paths also work.
-case "${MODEL:-qwen}" in
-    qwen)   MODEL=Qwen/Qwen2.5-7B-Instruct ;;
-    llama2) MODEL=meta-llama/Llama-2-7b-chat-hf ;;
-    llama3) MODEL=meta-llama/Llama-3.1-8B-Instruct ;;
-esac
+# MODEL=meta-llama/Llama-2-7b-chat-hf
+# MODEL=meta-llama/Llama-3.1-8B-Instruct
+MODEL=${MODEL:-Qwen/Qwen2.5-7B-Instruct}
 
 DATASET=${DATASET:-stratgeqa_agent}
 OUTPUT_DIR=${OUTPUT_DIR:-checkpoints/$MODEL/$DATASET/$(date +%Y%m%d-%H%M%S)}
