@@ -1,8 +1,12 @@
 # Qwen2.5 soft prompts
 
-If Thai fragments or `�` appear where you expect `<memory_0>` or `<reason_0>`, check the token IDs before retraining. See [the reported example](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/issues/1).
+**Resolved in [`b471775`](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/commit/b471775).** The training and evaluation scripts now align soft prompt IDs automatically for unquantized Qwen2.5-7B-Instruct with non-sparse attention. This fixes the Thai fragments and `�` characters that appeared in place of `<memory_0>` or `<reason_0>` in [issue #1](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/issues/1).
 
-[Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct) has 151,665 tokenizer IDs and 152,064 rows in each embedding matrix. [The original loader](../../model/load_model.py) appended trainable rows at 152064, but the tokenizer starts assigning prompt IDs at 151665. Those IDs bypass the trainable rows. Changing precision leaves the 399-row gap in place.
+[Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct) has 151,665 tokenizer IDs and 152,064 rows in each embedding matrix. The original loader appended trainable rows at ID 152064, while the tokenizer assigned prompt IDs starting at 151665. The [updated loader](../../model/load_model.py) trims the 399 unused rows before creating or restoring the prompt layers.
+
+We trained for 96 steps on StrategyQA and reloaded the checkpoint. All three test examples generated complete `memory`, `reason` and `answer` marker groups without garbled characters.
+
+**Older checkpoints** trained with misaligned IDs need retraining from the base model. Updating the evaluation code alone cannot recover missed training updates.
 
 ## Check the mapping without downloading weights
 
@@ -39,6 +43,4 @@ CHECKPOINT="$OUTPUT_DIR" bash eval.sh
 
 The scripts default to Qwen2.5-7B-Instruct with BF16, MLP LoRA, and 19 soft prompts. Set `DATASET` and `MODEL` consistently for both scripts. The Qwen alignment path requires an unquantized, non-sparse model. The scripts forward extra command-line arguments to the Python entry points.
 
-The [main loader](../../model/load_model.py) trims the unused rows before adding the trainable input and output layers. Both entry points check the tokenizer IDs and marker order. Evaluation uses the saved tokenizer, prompt definitions, adapter and prompt layers. It accepts either the final output directory or a checkpoint-N subdirectory with prompt_text.json in its parent.
-
-Retrain from the base model if the old loader trained the wrong rows. Correcting the mapping during evaluation cannot recover missed updates.
+Both entry points check the tokenizer IDs and marker order. Evaluation uses the saved tokenizer, prompt definitions, adapter and prompt layers. It accepts either the final output directory or a checkpoint-N subdirectory with prompt_text.json in its parent.
