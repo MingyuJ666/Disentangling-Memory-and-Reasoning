@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-MODEL=${MODEL:-Qwen/Qwen2.5-7B-Instruct}
+
+# Example: MODEL=llama3 CHECKPOINT=path/to/checkpoint bash eval.sh
+# Use the same MODEL for training and evaluation. Full Hub IDs and local paths also work.
+case "${MODEL:-qwen}" in
+    qwen)   MODEL=Qwen/Qwen2.5-7B-Instruct ;;
+    llama2) MODEL=meta-llama/Llama-2-7b-chat-hf ;;
+    llama3) MODEL=meta-llama/Llama-3.1-8B-Instruct ;;
+esac
+
 DATASET=${DATASET:-stratgeqa_agent}
 export CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-0}
 : "${CHECKPOINT:?Set CHECKPOINT to the training output directory or a checkpoint-N directory}"
