@@ -38,7 +38,10 @@ class MyPeftModel(PeftModel):
         selected_adapters: Optional[List[str]] = None,
         **kwargs: Any,
     ):
-        super().save_pretrained(save_directory, safe_serialization, 
+        if self.add_tokens:
+            # The two prompt layers are saved separately below.
+            kwargs.setdefault("save_embedding_layers", False)
+        super().save_pretrained(save_directory, safe_serialization,
                                 selected_adapters, **kwargs)
 
         if self.add_tokens:

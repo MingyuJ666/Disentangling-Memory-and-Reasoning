@@ -29,7 +29,7 @@ You can check the readme.md in the load_data file
 
 ### Qwen soft prompts
 
-Before training Qwen2.5-7B-Instruct, see the [token ID check and workaround](docs/qwen/) for garbled memory and reasoning markers.
+For Qwen2.5-7B-Instruct, follow the [Qwen setup and training instructions](docs/qwen/). Use `requirements-qwen.txt` in a separate environment. The main loader aligns soft prompt IDs during training and evaluation.
 
 ### Training options
 

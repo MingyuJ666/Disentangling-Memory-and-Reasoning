@@ -1,24 +1,19 @@
 from dataclasses import dataclass, field
 from typing import Optional
 import torch
-import re
-import json, pickle
-import numpy as np
-import torch
+import json
 import transformers
-import sentence_transformers
 from model.my_trainer import MyTrainer
 transformers.logging.set_verbosity_info()
 from huggingface_hub import login
 from peft import LoraConfig, TaskType, prepare_model_for_kbit_training, get_peft_model, PrefixTuningConfig, PromptTuningConfig, PromptTuningInit
 from transformers.utils import logging
 from model.load_model import MyAutoModelForCausalLM
+from model.qwen_alignment import check_ids
 from load_data.supervised_dataset import make_supervised_data_module
 from load_data.constant_len_dataset import make_constant_len_data_module
-from load_data.preprocess import GSMData, AquaData, StrategyQAData, StrategyQAData_Ours, CommonsenseQAData_Ours, TruthfulQAData_Ours
-from load_data.k_shot_dataset import KshotDataset
+from load_data.preprocess import MemoryStepType, GSMData, AquaData, StrategyQAData, StrategyQAData_Ours, CommonsenseQAData_Ours, TruthfulQAData_Ours
 from model.peft_model import MyPeftModelForCausalLM
-from huggingface_hub import login
 
 
 
@@ -37,7 +32,7 @@ class ModelArguments:
     random_initialize: Optional[bool] = field(default=False)
     model_name_or_path: Optional[str] = field(default="Qwen/Qwen2.5-7B-Instruct",
         metadata={"help": "pre-trained language model name on Huggingface, or path to a checkpoint."},)
-    hf_hub_token: Optional[str] = field(default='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')
+    hf_hub_token: Optional[str] = field(default=None)
     num_general_prefix_tokens: Optional[int] = field(default=3)
     num_special_prefix_tokens: Optional[int] = field(default=3)
     add_soft_prompts: Optional[bool] = field(default=False)
@@ -107,7 +102,8 @@ def enable_prompt_tuning(model):
 def train():
     parser = transformers.HfArgumentParser((ModelArguments, DataArguments, TrainingArguments))
     model_args, data_args, training_args = parser.parse_args_into_dataclasses()
-    login(token=model_args.hf_hub_token)
+    if model_args.hf_hub_token:
+        login(token=model_args.hf_hub_token)
 
 
     if 'llama2' in model_args.model_name_or_path or 'alpaca' in model_args.model_name_or_path:
@@ -151,32 +147,11 @@ def train():
             prompt_text = {'prefix': '', 'answer': '', 'assignment': ''}
 
 
-            if "memory" in model_args.extract_step_type_tokens:
-                
-                class StepType:
-                    def __init__(self):
-                        self.vocab = ['reason','memory']
+            if model_args.extract_step_type_tokens == "memory":
+                step_type_predictor = MemoryStepType()
+                for name in step_type_predictor.vocab:
+                    prompt_text[name] = ''
 
-                    def predict(self, text: str, start=0):
-                        
-                        pattern = re.compile(r"^\[(.*?)\]:", re.MULTILINE)
-                        matches = pattern.findall(text)
-
-                        result = []
-                        for match in matches:
-                            if match == 'reason':
-                                result.append('reason')
-                            elif match == 'rag':
-                                result.append('memory')
-                        return result
-                        
-                
-                step_type_predictor = StepType()
-
-                for s in step_type_predictor.vocab:
-                    prompt_text[s] = ''
-
-        
         special_tokens_list = []
         
         for k in prompt_text:
@@ -194,8 +169,9 @@ def train():
         
         
 
+        base_ids = len(tokenizer)
         num_new_tokens += tokenizer.add_tokens(special_tokens_list)
-        prompt_tokens = tokenizer.convert_tokens_to_ids(special_tokens_list)
+        prompt_tokens = check_ids(tokenizer, special_tokens_list, base_ids)
         initialize_tokens = tokenizer.convert_tokens_to_ids(initialize_words_list)
         assert len(prompt_tokens) == len(initialize_tokens)
           
@@ -254,6 +230,7 @@ def train():
         
    
     if data_args.use_demonstrations:
+        from load_data.k_shot_dataset import KshotDataset
         dataset = KshotDataset(dataset, dataset, data_args.k_shot,
                             data_args.demo_selection)
         
@@ -295,6 +272,7 @@ def train():
         print("int8 training",training_args.int8_training)
 
         model = MyAutoModelForCausalLM.from_pretrained(n_tokens=num_new_tokens,
+            prompt_tokens=prompt_tokens,
             initialize_tokens=initialize_tokens,
             sparse=model_args.use_sparse_attention,
             parameter_efficient_mode=model_args.parameter_efficient_mode,
@@ -309,15 +287,17 @@ def train():
         
     else:
         model = MyAutoModelForCausalLM.from_pretrained(n_tokens=num_new_tokens,
+            prompt_tokens=prompt_tokens,
             initialize_tokens=initialize_tokens,
             sparse=model_args.use_sparse_attention,
             parameter_efficient_mode=model_args.parameter_efficient_mode,
             pretrained_model_name_or_path=model_args.model_name_or_path,
-            cache_dir=training_args.cache_dir, 
+            cache_dir=training_args.cache_dir,
+            torch_dtype=torch.bfloat16 if training_args.bf16 else None,
         )
    
     if 'lora' in model_args.parameter_efficient_mode:
-        if 'llama' in model_args.model_name_or_path or 'alpaca' in model_args.model_name_or_path or 'Qwen' in model_args.model_name_or_path:
+        if 'llama' in model_args.model_name_or_path or 'alpaca' in model_args.model_name_or_path or 'Qwen' in model_args.model_name_or_path or model.config.model_type == 'qwen2':
             target_modules = []
             if model_args.lora_module == 'mlp':
                 target_modules += ["gate_proj", "up_proj", "down_proj"]
@@ -356,14 +336,13 @@ def train():
 
     trainer = MyTrainer(model=model, tokenizer=tokenizer, args=training_args, **data_module)
    
-    trainer.train()
-
-    trainer.save_state()
-    trainer.save_model(output_dir=training_args.output_dir)
-
-    if model_args.add_soft_prompts or model_args.add_hard_prompts:
+    if trainer.is_world_process_zero() and prompt_text:
         with open(f'{training_args.output_dir}/prompt_text.json', 'w') as f:
             json.dump(prompt_text, f, indent=4)
+
+    trainer.train()
+    trainer.save_state()
+    trainer.save_model(output_dir=training_args.output_dir)
 
 
 if __name__ == "__main__":

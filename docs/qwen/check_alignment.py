@@ -5,9 +5,13 @@ import argparse
 from transformers import AutoConfig, AutoTokenizer
 
 
-MODEL = "Qwen/Qwen2.5-7B-Instruct"
-BASE_IDS = 151665
-BASE_ROWS = 152064
+# Support both direct execution and module imports.
+if not __package__:
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from model.qwen_alignment import BASE_IDS, BASE_ROWS, MODEL, check_ids, align_base
 
 
 def marker_names(general=3, special=4):
@@ -20,36 +24,6 @@ def marker_names(general=3, special=4):
         for group in groups
         for i in range(general if group == "prefix" else special)
     ]
-
-
-def check_ids(tokenizer, names):
-    """Use the same check after training-time registration or checkpoint reload."""
-    ids = tokenizer.convert_tokens_to_ids(names)
-    end = BASE_IDS + len(names)
-    if not names or len(tokenizer) != end or ids != list(range(BASE_IDS, end)):
-        raise ValueError("Check the base tokenizer, marker count and insertion order.")
-    for name, index in zip(names, ids):
-        if tokenizer.encode(name, add_special_tokens=False) != [index]:
-            raise ValueError(f"{name} does not encode as a single ID.")
-    return ids
-
-
-def align_base(model, prompt_ids, n_tokens):
-    """Trim the unused tail of a fresh, unquantized base before wrapping it."""
-    if model.config.model_type != "qwen2" or getattr(model, "is_quantized", False):
-        raise ValueError("Use an unquantized Qwen2.5-7B-Instruct base.")
-    if n_tokens < 1 or prompt_ids != list(range(BASE_IDS, BASE_IDS + n_tokens)):
-        raise ValueError("Pass the checked prompt IDs in training order.")
-
-    def sizes():
-        return (model.get_input_embeddings().weight.shape[0],
-                model.get_output_embeddings().weight.shape[0])
-
-    if sizes() != (BASE_ROWS, BASE_ROWS):
-        raise ValueError(f"Expected two unwrapped {BASE_ROWS}-row matrices, got {sizes()}.")
-    model.resize_token_embeddings(BASE_IDS)
-    if sizes() != (BASE_IDS, BASE_IDS):
-        raise RuntimeError("Both matrices must end at the first prompt ID.")
 
 
 def main():

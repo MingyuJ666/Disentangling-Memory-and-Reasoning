@@ -5,12 +5,12 @@ import transformers
 import torch
 import json
 from torch.utils.data import DataLoader
-import os, json, random, pickle,re
+import os, random
 import numpy as np
 from huggingface_hub import login
-from load_data.preprocess import GSMData, AquaData, StrategyQAData, StrategyQAData_Ours, CommonsenseQAData_Ours, TruthfulQAData_Ours
-from model.generation_utils import make_sparse_mask
+from load_data.preprocess import MemoryStepType, GSMData, AquaData, StrategyQAData, StrategyQAData_Ours, CommonsenseQAData_Ours, TruthfulQAData_Ours
 from model.load_model import MyAutoModelForCausalLM
+from model.qwen_alignment import check_ids
 from model.peft_model import MyPeftModelForCausalLM
 
 INVALID_ANS = "[invalid]"
@@ -62,7 +62,8 @@ def main():
 
     parser = transformers.HfArgumentParser((ModelArguments, DataArguments))
     model_args, data_args = parser.parse_args_into_dataclasses()
-    login(token=model_args.hf_hub_token)
+    if model_args.hf_hub_token:
+        login(token=model_args.hf_hub_token)
     print(model_args.extract_step_type_tokens)
 
 
@@ -83,7 +84,8 @@ def main():
         )
     print("loaded tokenizer")
 
-    tokenizer.pad_token_id = 0
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token_id = 0
     tokenizer.padding_side = "left"
 
     prompt_text = {}
@@ -93,45 +95,18 @@ def main():
     step_type_ids = None
 
     if model_args.add_soft_prompts:
-        prompt_text_file =  f'{os.path.dirname(model_args.model_name_or_path)}/prompt_text.json'
-        special_tokens_list = []
+        checkpoint = os.path.normpath(model_args.model_name_or_path)
+        prompt_text_file = os.path.join(checkpoint, "prompt_text.json")
+        if not os.path.isfile(prompt_text_file):
+            prompt_text_file = os.path.join(os.path.dirname(checkpoint), "prompt_text.json")
+        with open(prompt_text_file, encoding="utf-8") as f:
+            prompt_text = json.load(f)
+        special_tokens_list = [name for text in prompt_text.values() for name in text.split()]
+        if model_args.extract_step_type_tokens == "memory":
+            step_type_predictor = MemoryStepType()
 
-        if os.path.exists(prompt_text_file):
-
-            prompt_text = json.load(open(prompt_text_file))
-            for k in prompt_text:
-                tokens = prompt_text[k].split('>')
-                special_tokens_list += [tok+'>' for tok in tokens[:-1]]
-
-            
-            if "memory" in model_args.extract_step_type_tokens:
-               
-                class StepType:
-                    def __init__(self):
-                        self.vocab = ['reason','memory']
-
-                    def predict(self, text: str, start=0):
-                        
-                        pattern = re.compile(r"^\[(.*?)\]:", re.MULTILINE)
-                        matches = pattern.findall(text)
-
-                        result = []
-                        for match in matches:
-                            if match == 'reason':
-                                result.append('reason')
-                            elif match == 'rag':
-                                result.append('memory')
-                        return result
-                        
-                
-                step_type_predictor = StepType()
-
-                for s in step_type_predictor.vocab:
-                    prompt_text[s] = ''
-                
-        
-        prompt_tokens = tokenizer.convert_tokens_to_ids(special_tokens_list)
         num_new_tokens = len(special_tokens_list)
+        prompt_tokens = check_ids(tokenizer, special_tokens_list, len(tokenizer) - num_new_tokens)
     
     elif model_args.add_hard_prompts:
         if model_args.only_at_front and not model_args.plan_first:
@@ -178,7 +153,7 @@ def main():
             pretrained_model_name_or_path=model_name,
             parameter_efficient_mode=model_args.parameter_efficient_mode,
             cache_dir=model_args.cache_dir,
-            device_map="auto", torch_dtype=torch.float32,  
+            device_map="auto", torch_dtype="auto",
             offload_folder="offload", offload_state_dict = True
         )
         
@@ -186,8 +161,7 @@ def main():
     if 'lora' in model_args.parameter_efficient_mode:
         model = MyPeftModelForCausalLM.from_pretrained(model, 
             model_args.model_name_or_path, 
-            load_embeddings=model_args.add_soft_prompts, 
-            n_tokens=num_new_tokens)
+            is_trainable=False)
             
     print("loaded model.")
 
@@ -257,12 +231,13 @@ def main():
         encoding = tokenizer(x_text, padding=True, return_tensors='pt').to(device)
         max_length = min(model_args.max_length, encoding['input_ids'].size(1) + 512)
         if model_args.use_sparse_attention:
+            from model.generation_utils import make_sparse_mask
             print("use sparse attention")
             sparese_attention_mask = make_sparse_mask(encoding['input_ids'], prompt_tokens).to(device)
             encoding["attention_mask"] = (encoding["attention_mask"], sparese_attention_mask)
         with torch.no_grad():
             generated_ids = model.generate(**encoding, 
-                 max_length=model_args.max_length)
+                 max_length=model_args.max_length, do_sample=model_args.decoding_scheme != "greedy")
 
 
         try:

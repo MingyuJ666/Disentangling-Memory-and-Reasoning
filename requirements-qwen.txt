@@ -1,0 +1,7 @@
+# Install a CUDA-compatible PyTorch build first. Tested with torch 2.11.0+cu128.
+transformers==4.45.2
+tokenizers==0.20.3
+peft==0.12.0
+accelerate==0.34.2
+huggingface-hub==0.25.2
+datasets==3.0.0

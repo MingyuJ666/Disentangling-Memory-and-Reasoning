@@ -5,7 +5,6 @@ from torch.utils.data import Dataset
 import transformers
 import torch
 
-from model.generation_utils import make_sparse_mask
 
 IGNORE_INDEX = -100
 
@@ -89,6 +88,7 @@ class DataCollatorForSupervisedDataset(object):
                                                  padding_value=IGNORE_INDEX)
 
         if self.use_sparse_attention:
+            from model.generation_utils import make_sparse_mask
             sparse_masks = make_sparse_mask(input_ids, self.prompt_tokens)
             attn_mask = (input_ids.ne(self.tokenizer.pad_token_id), sparse_masks)
         else:

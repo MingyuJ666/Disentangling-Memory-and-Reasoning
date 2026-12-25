@@ -2,7 +2,7 @@
 
 If Thai fragments or `�` appear where you expect `<memory_0>` or `<reason_0>`, check the token IDs before retraining. See [the reported example](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/issues/1).
 
-[Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct) has 151,665 tokenizer IDs and 152,064 rows in each embedding matrix. [The loader](../../model/load_model.py) appends trainable rows at 152064, but the tokenizer starts assigning prompt IDs at 151665. Those IDs bypass the trainable rows. Changing precision leaves the 399-row gap in place.
+[Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct) has 151,665 tokenizer IDs and 152,064 rows in each embedding matrix. [The original loader](../../model/load_model.py) appended trainable rows at 152064, but the tokenizer starts assigning prompt IDs at 151665. Those IDs bypass the trainable rows. Changing precision leaves the 399-row gap in place.
 
 ## Check the mapping without downloading weights
 
@@ -23,54 +23,22 @@ For a local snapshot, add `--base /path/to/Qwen2.5-7B-Instruct`. To check a save
 
 A tokenizer check alone cannot tell you which weights a checkpoint trained.
 
-## Apply the workaround on a fresh run
+## Train and evaluate
 
-The snippets below are manual changes for the **unquantized, non-sparse** `lora+prompt-tuning` path with `--add_soft_prompts True` and `--extract_step_type_tokens memory`. Use the same base model for training and evaluation. The repository scripts do not apply these steps automatically.
+Use a separate environment with a CUDA-compatible PyTorch installation. The root requirements pin Transformers 4.31.0, which predates Qwen2.5. The Qwen dependency file uses Transformers 4.45.2 and Accelerate 0.34.2. Accelerate 0.33.0 calls a missing `AdamW.train()` method in this combination.
 
-### 1. Pass the actual IDs during training
+Run these commands from the repository root with the included StrategyQA files. Choose a fresh output directory for each run.
 
-In [train.py](../../train.py), just after `tokenizer.add_tokens(special_tokens_list)`, replace the assignment to `prompt_tokens` for this run.
-
-```python
-from docs.qwen.check_alignment import check_ids
-
-prompt_tokens = check_ids(tokenizer, special_tokens_list)
+```bash
+python -m pip install -r requirements-qwen.txt
+export CUDA_VISIBLE_DEVICES=0
+export OUTPUT_DIR="checkpoints/qwen-strategyqa-$(date +%Y%m%d-%H%M%S)"
+bash train.sh
+CHECKPOINT="$OUTPUT_DIR" bash eval.sh
 ```
 
-Pass `prompt_tokens=prompt_tokens` to `MyAutoModelForCausalLM.from_pretrained` alongside `n_tokens=num_new_tokens`. Keep the existing `initialize_tokens` argument.
+The scripts default to Qwen2.5-7B-Instruct with BF16, MLP LoRA, and 19 soft prompts. Set `DATASET` and `MODEL` consistently for both scripts. The Qwen alignment path requires an unquantized, non-sparse model. The scripts forward extra command-line arguments to the Python entry points.
 
-### 2. Align both matrices before the loader appends or restores rows
+The [main loader](../../model/load_model.py) trims the unused rows before adding the trainable input and output layers. Both entry points check the tokenizer IDs and marker order. Evaluation uses the saved tokenizer, prompt definitions, adapter and prompt layers. It accepts either the final output directory or a checkpoint-N subdirectory with prompt_text.json in its parent.
 
-In [model/load_model.py](../../model/load_model.py), inside `if n_tokens > 0:`, insert this immediately **before** the line that computes `orig_vocab_size`.
-
-```python
-from docs.qwen.check_alignment import MODEL, align_base
-
-if kwargs["pretrained_model_name_or_path"] == MODEL:
-    align_base(model, prompt_tokens, n_tokens)
-```
-
-The guard uses the exact Hub ID. If loading from disk, compare against your verified local snapshot path instead. The helper trims the unused tail to **151665**. Leave the existing code that adds the prompt rows and updates `model.config.vocab_size` in place. Resizing directly to 151684 would keep the original rows at the prompt IDs.
-
-### 3. Restore the same mapping at evaluation
-
-In [eval.py](../../eval.py), load the tokenizer from the checkpoint and the base weights from the original model. Skip `tokenizer.pad_token_id = 0` to keep the tokenizer's saved padding ID. After reading the run's `prompt_text.json`, replace the loop that splits on `>` with the following.
-
-```python
-special_tokens_list = [name for text in prompt_text.values() for name in text.split()]
-```
-
-Keep the saved `reason` and `memory` strings intact by removing the loop that sets them to `''`. Use the same `check_ids` assignment from step 1. The evaluation loader already passes `prompt_tokens`. Apply step 2 before restoring `input_embeddings.pt`, `output_embeddings.pt` and the LoRA adapter from the same run.
-
-The repository saves the two prompt layers as PyTorch modules. For a trusted checkpoint you created yourself, PyTorch 2.6 may need the following context around the existing `load_embeddings` call in `model/load_model.py`.
-
-```python
-with torch.serialization.safe_globals([torch.nn.Embedding, torch.nn.Linear]):
-    load_embeddings(model, input_embedding_file, output_embedding_file, n_tokens, orig_vocab_size)
-```
-
-## Verify before scaling up
-
-On a batch containing both marker types, check that their new input rows receive gradients and that the logits width equals `len(tokenizer)`. Save and reload, then compare logits in evaluation mode. Retrain from the base model if the original run used the mismatched mapping. Changing the loader at evaluation cannot recover missed updates.
-
-A small two-layer Qwen model with the full tokenizer passed the gradient, marker-generation and reload checks. We have not repeated full 7B training or measured a change in benchmark accuracy.
+Retrain from the base model if the old loader trained the wrong rows. Correcting the mapping during evaluation cannot recover missed updates.

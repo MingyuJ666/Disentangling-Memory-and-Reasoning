@@ -1,10 +1,10 @@
 import torch
 import os
+from model.qwen_alignment import BASE_ROWS, align_base
 from typing import Dict, Optional, Sequence, Union, Callable
 
 from transformers import AutoModelForCausalLM, PreTrainedModel
 import torch.nn.functional as F
-from model.sparse_models import SparseGPT2LMHeadModel, SparseLlamaForCausalLM
 
 
 class InputEmbedding(torch.nn.Module):
@@ -55,7 +55,7 @@ class OutputEmbedding(torch.nn.Module):
         self.n_new_tokens = n_new_tokens
         if n_new_tokens > 0:
             self.new_linear = torch.nn.Linear(original_linear.weight.size(1), 
-                n_new_tokens).to(original_linear.weight.device)
+                n_new_tokens).to(original_linear.weight)
             if initialize_tokens is not None:
                 new_embeddings = F.embedding(initialize_tokens, 
                                              self.original_linear.weight.data)
@@ -75,10 +75,18 @@ class OutputEmbedding(torch.nn.Module):
             return original_token_logits
         
 
+def _load_layer(path, weight):
+    # PyTorch 2.6 defaults to weights_only. Allow only our two saved layer types.
+    if hasattr(torch.serialization, "safe_globals"):
+        with torch.serialization.safe_globals([torch.nn.Embedding, torch.nn.Linear]):
+            return torch.load(path, map_location="cpu", weights_only=True).to(weight)
+    return torch.load(path, map_location="cpu").to(weight)
+
+
 def load_embeddings(model, input_embedding_file, output_embedding_file, 
                     n_tokens, orig_vocab_size):
     assert os.path.isfile(input_embedding_file)
-    new_token_embeddings = torch.load(input_embedding_file)
+    new_token_embeddings = _load_layer(input_embedding_file, model.get_input_embeddings().weight)
     print(new_token_embeddings)
     try:
         if new_token_embeddings.weight.size(0) == n_tokens + orig_vocab_size:
@@ -99,7 +107,7 @@ def load_embeddings(model, input_embedding_file, output_embedding_file,
 
     if output_embedding_file is not None:
         assert os.path.isfile(output_embedding_file)
-        new_token_embeddings = torch.load(output_embedding_file)
+        new_token_embeddings = _load_layer(output_embedding_file, model.get_output_embeddings().weight)
         if new_token_embeddings.weight.size(0) == n_tokens + orig_vocab_size:
             model.set_output_embeddings(new_token_embeddings)
         elif new_token_embeddings.weight.size(0) == n_tokens:
@@ -147,6 +155,7 @@ class MyAutoModelForCausalLM(AutoModelForCausalLM):
             PreTrainedModel.save_pretrained = save_pretrained
 
         if sparse:
+            from model.sparse_models import SparseGPT2LMHeadModel, SparseLlamaForCausalLM
             if 'llama' in kwargs['pretrained_model_name_or_path'] or 'alpaca' in kwargs['pretrained_model_name_or_path']:
                 model = SparseLlamaForCausalLM.from_pretrained(**kwargs)
 
@@ -164,6 +173,10 @@ class MyAutoModelForCausalLM(AutoModelForCausalLM):
 
         if n_tokens > 0:
 
+            # Qwen2.5 reserves rows above the tokenizer vocabulary. Trim before
+            # creating or restoring the prompt layers so both see the same IDs.
+            if model.config.model_type == "qwen2" and model.config.vocab_size == BASE_ROWS:
+                align_base(model, prompt_tokens, n_tokens)
             orig_vocab_size = model.get_input_embeddings().weight.size(0)
             print("original vocab size: ", orig_vocab_size)
 
