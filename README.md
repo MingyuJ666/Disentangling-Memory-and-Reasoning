@@ -31,7 +31,7 @@ You can check the readme.md in the load_data file
 
 **Fixed in [`b471775`](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/commit/b471775).** Qwen2.5-7B-Instruct now uses the correct token IDs for `<memory_0>` and `<reason_0>` during training and evaluation. This resolves the garbled markers reported in [issue #1](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/issues/1). The original loader can also misalign soft prompt IDs on models with padded vocabularies, such as [DeepSeek-R1-Distill-Qwen-7B](https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B), which has 151,665 tokenizer IDs and 152,064 embedding rows. Full fine-tuning is less affected, as the embeddings corresponding to the actual token IDs remain trainable, although the intended initialization may still be misaligned.
 
-Follow the [Qwen setup and training instructions](docs/qwen/) using `requirements-qwen.txt` in a separate environment. 
+Follow the [Qwen setup and training instructions](docs/qwen/) using `requirements-qwen.txt` in a separate environment. With this setup, we successfully trained and evaluated both Qwen2.5-7B-Instruct and Llama-3.1-8B-Instruct without encountering the soft prompt ID mismatch. You can also use this setup with Qwen, Llama, and other compatible models. Before training, verify that the new prompt IDs match the trainable embedding rows.
 
 ### Training options
 
