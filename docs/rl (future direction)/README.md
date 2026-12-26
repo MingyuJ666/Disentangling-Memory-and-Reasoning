@@ -15,6 +15,8 @@ At step 100, SFT was still in learning rate warmup. The 20.70 percentage point g
 
 ## Checkpoints
 
+You can find the [SFT and GRPO checkpoints here](checkpoints/).
+
 | Qwen2.5-7B-Instruct adapter | Git LFS file | Direct download |
 | --- | --- | --- |
 | SFT step 534 | [SFT ZIP](checkpoints/strategyqa-sft-534.zip) | [Download SFT](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/releases/download/strategyqa-534-v1/strategyqa-sft-534.zip) |
@@ -57,4 +59,4 @@ The [data loader](../../load_data/preprocess.py) skips index 49 of the [cleaned 
 
 The scorer takes the first occurrence of `The answer is: ` followed by a number, `True` or `False`. Matching ignores case, then the extracted value must equal the gold answer exactly. Missing answers count as incorrect. Intermediate steps receive no evaluation score. To verify accuracy, count exact matches against `gold` in [predictions.csv](predictions.csv) and divide by 686, including blank predictions in the denominator.
 
-Feel free to follow [@MingyuJ666](https://github.com/MingyuJ666) on GitHub for updates on our research and experiments!
+We’re excited to share what we’ve learned from our RL experiments in a new blog post coming soon!
