@@ -1,43 +1,44 @@
-# Future Direction: Reinforcement Learning for Memory and Reasoning
+# StrategyQA with SFT and GRPO
 
-One direction for future work is to use reinforcement learning to teach a model when to recall facts and when to draw inferences. After supervised fine-tuning, we could use Group Relative Policy Optimization (GRPO) to compare multiple responses to the same question. Beyond final answer accuracy, we could reward factual support for memory steps and logical consistency in reasoning steps.
+We trained Qwen2.5-7B-Instruct with LoRA and soft prompts. Starting from SFT step 100 (about one epoch), one epoch of GRPO improved final answer accuracy by **20.70 percentage points**. The best SFT checkpoint from a separate, longer run scored **78.72%**, 17 more correct answers than GRPO.
 
-An open question is whether this feedback improves the model’s ability to distinguish recall from reasoning. We could test this by comparing against an answer-only reward and evaluating both step quality and final answer accuracy on held-out questions.
+| Model | Correct | Accuracy | Missing answers | [CSV column](predictions.csv) |
+| --- | ---: | ---: | ---: | --- |
+| SFT, step 100 | 381/686 | 55.54% | 146 | `sft` |
+| SFT step 100 + GRPO, frozen step embeddings | 523/686 | 76.24% | 2 | `grpo` |
+| Best observed SFT, step 534 (5.33 epochs) | 540/686 | 78.72% | 0 | `sft_534` |
 
-## StrategyQA after one epoch of SFT
+We selected step 534 by comparing test accuracy at steps 267, 534 and 801. This score is a retrospective reference. GRPO started from step 100 while the learning rate was still warming up. The gain includes improved answer formatting and does not establish better reasoning.
 
-We trained Qwen2.5-7B-Instruct with LoRA and soft prompts for approximately one epoch (100 optimizer steps), then continued from that checkpoint for one epoch of GRPO.
+## Run the experiments
 
-| Training | Correct | Accuracy | Change from SFT |
-| --- | ---: | ---: | ---: |
-| One epoch of SFT | 381/686 | 55.54% | — |
-| Same SFT checkpoint + GRPO | 523/686 | 76.24% | +20.70 pp |
-
-GRPO improved final answer accuracy by 142 net correct answers in this run. The SFT checkpoint was still in learning rate warmup. This comparison does not isolate the contribution of the process reward or measure reasoning quality.
-
-### Evaluation protocol
-
-1. **Test set.** Both checkpoints see the same 686 questions in file order. The [cleaned StrategyQA test file](../../load_data/dataset_folder/StrategyQA_test_clean.json) contains 687 entries. The [data loader](../../load_data/preprocess.py) skips zero-based index 49 because it has no reference steps. Index 532 also occurs in training and both models answered it correctly.
-2. **Input.** Each prompt contains `Question: `, the question, a newline and the learned prefix tokens. The model generates its own memory steps, reasoning steps and answer. Reference steps and gold answers are withheld from the prompt.
-3. **Decoding.** The [repository evaluator](../../eval.py) uses the INT8 backbone and each checkpoint’s LoRA adapter and soft prompts. It generates one greedy completion per question in batches of 64. The 850-token limit includes the left-padded input. The test cap of 1,200 exceeds the dataset size, so all eligible questions are evaluated.
-4. **Scoring.** The [answer extractor](../../load_data/preprocess.py) takes the first match for `The answer is: ` followed by a number, `True` or `False`. Matching ignores case, but the extracted string must equal the gold answer exactly. A missing match counts as incorrect. Intermediate steps receive no evaluation score. Accuracy is the number of correct answers divided by 686.
-
-To verify the table from [predictions.csv](predictions.csv), compare each of the `sft` and `grpo` columns with `gold` over all rows, including blanks. Empty cells indicate extraction failures. The reported gain is the difference in accuracy, in percentage points, and includes changes in how often the model produces a parseable answer.
-
-### Training and evaluation
-
-GRPO samples four completions per question with a limit of 512 new tokens. Each completion earns 1 for a correct final answer plus up to 0.25 for matching the reference steps. The [process score](process_reward.py) matches memory and reasoning steps in order using word and bigram overlap within each step type. Only the LoRA weights are updated. The run used 1,603 training questions and 51 updates.
-
-Use the [Qwen environment](../qwen/README.md) with bitsandbytes 0.48.2 and one GPU. Run these commands from the repository root.
+Use the [Qwen environment](../qwen/README.md) with bitsandbytes 0.48.2 and one GPU. Run from the repository root. Training creates a fresh run directory. You can rerun evaluation independently on saved checkpoints.
 
 ```bash
 rl="docs/rl (future direction)"
+
+# SFT to step 100, then GRPO
 bash "$rl/train.sh"
 bash "$rl/eval.sh"
+
+# Longer SFT baseline, stopping at step 534
+bash "$rl/train.sh" --sft-534 "$rl/run-sft-534"
+bash "$rl/eval.sh" --sft-534 "$rl/run-sft-534"
 ```
 
-[train.sh](train.sh) calls [train.py](../../train.py) for SFT, then [grpo.py](grpo.py) for GRPO. It creates a fresh `run-strategyqa/` directory beside the scripts and stops if it already exists.
+[train.sh](train.sh) calls [train.py](../../train.py) and, for the first experiment, [grpo.py](grpo.py). GRPO samples four completions of up to 512 new tokens for each of 1,603 questions and takes 51 optimizer steps. A correct final answer earns 1 point. The [process reward](process_reward.py) adds up to 0.25 for ordered word and bigram overlap with reference steps of the same type.
 
-[eval.sh](eval.sh) calls [eval.py](../../eval.py) twice, once for `sft/checkpoint-100` and once for `grpo`. Run this script alone to evaluate saved checkpoints. Keep `sft/prompt_text.json` alongside the checkpoint directory. Each evaluation prints accuracy and the number of test questions. The script writes predictions to separate `sft/` and `grpo/` folders inside a new `eval-XXXXXX/` directory on every run.
+Both `train.sh` and `grpo.py` accept `--freeze-step-embeddings` (default) or `--train-step-embeddings`. The latter updates the input and output rows for four memory and four reason tokens alongside LoRA. Other prompt rows and the output bias remain frozen.
 
-Both scripts accept a run directory as their first argument. For example, use `bash "$rl/eval.sh" /path/to/run` to evaluate an existing run with the same directory structure.
+```bash
+bash "$rl/train.sh" --train-step-embeddings "$rl/run-step"
+bash "$rl/eval.sh" "$rl/run-step"
+```
+
+## Evaluation
+
+[eval.sh](eval.sh) calls [eval.py](../../eval.py) with the INT8 backbone, LoRA adapter and saved soft prompts. Each input contains the question and learned prefix tokens. The model generates one greedy completion with a batch size of 64 and a limit of 850 tokens including the padded prompt. Each run saves decoded text and correctness labels in a fresh `eval-XXXXXX/` directory.
+
+The [data loader](../../load_data/preprocess.py) skips index 49 of the [cleaned test file](../../load_data/dataset_folder/StrategyQA_test_clean.json) because it has no reference steps. All three evaluations use the remaining 686 questions in file order. Zero-based index 532 also appears in training.
+
+The scorer takes the first occurrence of `The answer is: ` followed by a number, `True` or `False`. Matching ignores case, then the extracted value must equal the gold answer exactly. Missing answers count as incorrect. Intermediate steps receive no evaluation score. To verify accuracy, count exact matches against `gold` in [predictions.csv](predictions.csv) and divide by 686, including blank predictions in the denominator.

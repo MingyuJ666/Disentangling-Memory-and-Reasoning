@@ -1,4 +1,4 @@
-"""Single-update GRPO on StrategyQA, starting from the Qwen SFT adapter."""
+"""Train StrategyQA GRPO from a Qwen SFT adapter. Use eval.sh for scoring."""
 import argparse
 import json
 import random
@@ -13,29 +13,49 @@ from transformers import AutoTokenizer, set_seed
 
 from process_reward import features, process_score
 from load_data.preprocess import MemoryStepType, StrategyQAData_Ours
-from model.load_model import MyAutoModelForCausalLM
+from model.load_model import MyAutoModelForCausalLM, save_pretrained as save_prompt_layers
 from model.qwen_alignment import MODEL, check_ids
 
 HERE = Path(__file__).resolve().parent
 
 
-def run(groups, evaluate, max_length, sft, int8, new_tokens=256, process_weight=0., output=None, batch_size=32):
+def enable_step_embeddings(model, tokenizer, prompts):
+    """Update only memory/reason rows. AdamW uses zero weight decay."""
+    inputs = model.get_input_embeddings()
+    outputs = model.get_output_embeddings().new_linear
+    names = [name for kind in ("memory", "reason") for name in prompts[kind].split()]
+    rows = [i - inputs.num_original_tokens for i in tokenizer.convert_tokens_to_ids(names)]
+    weights = (inputs.new_embedding.weight, outputs.weight)
+    n = inputs.new_embedding.num_embeddings
+    if not rows or len(set(rows)) != len(rows) or min(rows) < 0 or max(rows) >= n:
+        raise ValueError("Invalid memory/reason prompt IDs")
+    outputs.bias.requires_grad_(False)
+    for weight in weights:
+        if weight.shape[0] != n:
+            raise ValueError("Inconsistent prompt table sizes")
+        frozen = torch.ones(n, dtype=torch.bool, device=weight.device)
+        frozen[rows] = False
+        weight.requires_grad_(True)
+        weight.register_hook(lambda grad, mask=frozen: grad.masked_fill(mask[:, None], 0))
+    print(f"Trainable input/output prompt rows: {rows}")
+
+
+def run(groups, max_length, sft, int8, new_tokens=256, process_weight=0., output=None, batch_size=32,
+        train_step_embeddings=False):
     set_seed(42)
-    split = "test" if evaluate else "train"
     tokenizer = AutoTokenizer.from_pretrained(sft, padding_side="left")
     prompt_file = sft / "prompt_text.json"
     if not prompt_file.exists():
         prompt_file = sft.parent / "prompt_text.json"
     prompts = json.loads(prompt_file.read_text())
     predictor = MemoryStepType()
-    dataset = StrategyQAData_Ours(split, prompts, add_soft_prompts=True,
+    dataset = StrategyQAData_Ours("train", prompts, add_soft_prompts=True,
                                   tokenizer=tokenizer, step_type_predictor=predictor)
     rows = [row for row in dataset.data if row["cot_steps"]]
     assert len(rows) == len(dataset)
-    if not evaluate:
-        random.shuffle(rows)
+    random.shuffle(rows)
     rows = rows[:groups]
-    print(f"{type(dataset).__name__} {split} rows={len(rows)} sft={sft} "
+    print(f"{type(dataset).__name__} train rows={len(rows)} sft={sft} "
           f"process_weight={process_weight} new_tokens={new_tokens}", flush=True)
     ids = check_ids(tokenizer, " ".join(prompts.values()).split())
     base = MyAutoModelForCausalLM.from_pretrained(
@@ -45,33 +65,29 @@ def run(groups, evaluate, max_length, sft, int8, new_tokens=256, process_weight=
         input_embedding_file=sft / "input_embeddings.pt",
         output_embedding_file=sft / "output_embeddings.pt",
     )
-    model = PeftModel.from_pretrained(base, evaluate or sft, is_trainable=not evaluate)
+    model = PeftModel.from_pretrained(base, sft, is_trainable=True)
     model.eval()  # Disable dropout for both sampling and scoring.
-    if evaluate:
-        predictions = []
+    if train_step_embeddings:
+        enable_step_embeddings(model, tokenizer, prompts)
     else:
-        params = [p for p in model.parameters() if p.requires_grad]
-        optimizer = torch.optim.AdamW(params, lr=1e-5, weight_decay=0)
-        updates = 0
+        model.get_input_embeddings().new_embedding.requires_grad_(False)
+        model.get_output_embeddings().new_linear.requires_grad_(False)
+        print("Frozen step embeddings")
+    params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW(params, lr=1e-5, weight_decay=0)
+    updates = 0
 
     limit = {"max_length": max_length} if max_length else {"max_new_tokens": new_tokens}
-    size = 128 if evaluate else batch_size
-    for i in range(0, len(rows), size):
-        batch = rows[i:i+size]
+    for i in range(0, len(rows), batch_size):
+        batch = rows[i:i+batch_size]
         questions = [f"Question: {r['question']}\n " + prompts["prefix"] for r in batch]
         inputs = tokenizer(questions, padding=True, return_tensors="pt").to(model.device)
         start = inputs.input_ids.size(1)
         seq = model.generate(
-            **inputs, do_sample=not evaluate, num_return_sequences=1 if evaluate else 4,
+            **inputs, do_sample=True, num_return_sequences=4,
             **limit, temperature=1.0, top_p=1.0, top_k=0, repetition_penalty=1.0,
         )
         texts = tokenizer.batch_decode(seq[:, start:], skip_special_tokens=True)
-        if evaluate:
-            for text in texts:
-                match = re.search(r"The answer is: (true|false)\b", text, re.I)
-                predictions.append(match[1].title() if match else None)
-            print(f"test {len(predictions)}")
-            continue
 
         # Score each group separately to bound memory. Update once per batch.
         scores = []
@@ -122,29 +138,31 @@ def run(groups, evaluate, max_length, sft, int8, new_tokens=256, process_weight=
               f"mean_process={sum(process_values)/len(texts):.4f}")
         print(f"train {i+len(batch)} updates={updates} scores={scores}")
 
-    if evaluate:
-        correct = sum(p == r["answer"] for p, r in zip(predictions, rows))
-        print(f"invalid={predictions.count(None)}")
-        print(f"predictions={json.dumps(predictions)}")
-        print(f"accuracy={correct}/{len(rows)} ({correct/len(rows):.2%})")
-        return
-    if updates:
-        out = output or HERE / datetime.now().strftime("run-%Y%m%d-%H%M%S")
-        model.save_pretrained(out, save_embedding_layers=False)
-        tokenizer.save_pretrained(out)
-        for name in ("prompt_text.json", "input_embeddings.pt", "output_embeddings.pt"):
-            shutil.copy(prompt_file if name == "prompt_text.json" else sft / name, out)
-        print(out)
-    else:
+    if not updates:
         raise RuntimeError("No reward variation. Try more groups.")
+    out = output or HERE / datetime.now().strftime("run-%Y%m%d-%H%M%S")
+    model.save_pretrained(out, save_embedding_layers=False)
+    tokenizer.save_pretrained(out)
+    shutil.copy(prompt_file, out)
+    if train_step_embeddings:
+        save_prompt_layers(model, out)
+    else:
+        for name in ("input_embeddings.pt", "output_embeddings.pt"):
+            shutil.copy(sft / name, out)
+    print(out)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    steps = parser.add_mutually_exclusive_group()
+    steps.add_argument("--freeze-step-embeddings", dest="train_step_embeddings", action="store_false",
+                       help="Freeze memory and reason embeddings during GRPO (default)")
+    steps.add_argument("--train-step-embeddings", action="store_true",
+                       help="Train memory and reason input/output rows alongside LoRA")
+    parser.set_defaults(train_step_embeddings=False)
     parser.add_argument("--int8", action="store_true")
     parser.add_argument("--sft", type=Path, default=HERE / "run-strategyqa/sft/checkpoint-100", help="SFT checkpoint with soft prompts")
     parser.add_argument("--groups", type=int, help="Number of questions (default: one epoch)")
-    parser.add_argument("--evaluate", type=Path, help="Adapter directory for greedy testing")
     parser.add_argument("--max-length", type=int, help="Total token budget including padded input")
     parser.add_argument("--new-tokens", type=int, default=256)
     parser.add_argument("--process-weight", type=float, default=0.)
@@ -153,4 +171,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not 0 <= args.process_weight < 1 or min(args.batch_size, args.new_tokens) < 1:
         parser.error("Check reward weight and batch/token limits")
-    run(args.groups, args.evaluate, args.max_length, args.sft, args.int8, args.new_tokens, args.process_weight, args.output, args.batch_size)
+    run(**vars(args))
