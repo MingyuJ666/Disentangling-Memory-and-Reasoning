@@ -23,9 +23,14 @@ settings=(
     --max_length 850 --num_test 1200 --seed 300
 )
 
-echo "Evaluating SFT step 100"
+echo "Evaluating SFT"
+sft="$out/sft"
+# Older runs may only have the step-100 checkpoint.
+if [[ ! -f "$sft/adapter_config.json" && -d "$sft/checkpoint-100" ]]; then
+    sft="$sft/checkpoint-100"
+fi
 python eval.py "${settings[@]}" \
-    --model_name_or_path "$out/sft/checkpoint-100" --output_dir "$results/sft"
+    --model_name_or_path "$sft" --output_dir "$results/sft"
 
 echo "Evaluating GRPO"
 python eval.py "${settings[@]}" \

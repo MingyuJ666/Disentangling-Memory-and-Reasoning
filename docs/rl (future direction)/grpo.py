@@ -1,6 +1,7 @@
 """Train StrategyQA GRPO from a Qwen SFT adapter. Use eval.sh for scoring."""
 import argparse
 import json
+import os
 import random
 import re
 import shutil
@@ -171,8 +172,7 @@ if __name__ == "__main__":
                        help="Train memory and reason input/output rows alongside LoRA")
     parser.set_defaults(train_step_embeddings=False)
     parser.add_argument("--int8", action="store_true")
-    parser.add_argument("--sft", type=Path, default=HERE / "run-strategyqa/sft/checkpoint-100", help="SFT checkpoint with soft prompts")
-    parser.add_argument("--num-epochs", type=int, default=1, help="GRPO passes over the training set (default: 1)")
+    parser.add_argument("--sft", type=Path, default=HERE / "run-strategyqa/sft", help="SFT checkpoint with soft prompts")
     parser.add_argument("--groups", type=int, help="Limit training to a fixed subset of questions")
     parser.add_argument("--max-length", type=int, help="Total token budget including padded input")
     parser.add_argument("--new-tokens", type=int, default=256)
@@ -180,8 +180,6 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path)
     parser.add_argument("--batch-size", type=int, default=32)
     args = parser.parse_args()
-    if args.num_epochs < 1:
-        parser.error("--num-epochs must be a positive integer")
     if not 0 <= args.process_weight < 1 or min(args.batch_size, args.new_tokens) < 1:
         parser.error("Check reward weight and batch/token limits")
-    run(**vars(args))
+    run(num_epochs=int(os.environ.get("GRPO_EPOCHS", "1")), **vars(args))
