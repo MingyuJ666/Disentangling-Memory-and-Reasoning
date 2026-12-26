@@ -28,39 +28,16 @@ To verify the table from [predictions.csv](predictions.csv), compare each of the
 
 GRPO samples four completions per question with a limit of 512 new tokens. Each completion earns 1 for a correct final answer plus up to 0.25 for matching the reference steps. The [process score](process_reward.py) matches memory and reasoning steps in order using word and bigram overlap within each step type. Only the LoRA weights are updated. The run used 1,603 training questions and 51 updates.
 
-From the repository root, use the [Qwen environment](../qwen/README.md) with bitsandbytes 0.48.2 and a single GPU.
+Use the [Qwen environment](../qwen/README.md) with bitsandbytes 0.48.2 and one GPU. Run these commands from the repository root.
 
 ```bash
-bash "docs/rl (future direction)/run_strategyqa.sh"
+rl="docs/rl (future direction)"
+bash "$rl/train.sh"
+bash "$rl/eval.sh"
 ```
 
-The script creates a fresh `run-strategyqa/` directory beside the script and stops if it already exists. It saves the SFT checkpoint at step 100 and runs both evaluations through [the repository evaluator](../../eval.py). To run an answer-only control in a separate directory, set `--process-weight` to 0 and change the output directory in the script.
+[train.sh](train.sh) calls [train.py](../../train.py) for SFT, then [grpo.py](grpo.py) for GRPO. It creates a fresh `run-strategyqa/` directory beside the scripts and stops if it already exists.
 
-### Evaluate saved checkpoints without retraining
+[eval.sh](eval.sh) calls [eval.py](../../eval.py) twice, once for `sft/checkpoint-100` and once for `grpo`. Run this script alone to evaluate saved checkpoints. Keep `sft/prompt_text.json` alongside the checkpoint directory. Each evaluation prints accuracy and the number of test questions. The script writes predictions to separate `sft/` and `grpo/` folders inside a new `eval-XXXXXX/` directory on every run.
 
-Run the following in Bash from the repository root using the same environment. Set `out` to the directory containing the saved `sft/checkpoint-100` and `grpo` directories. Keep `sft/prompt_text.json` alongside the SFT checkpoint directory.
-
-```bash
-set -e
-rl="$PWD/docs/rl (future direction)"
-out="$rl/run-strategyqa"
-export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
-export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
-results="$(mktemp -d "$out/recheck-XXXXXX")"
-
-evaluate_checkpoint() {
-    python "$rl/paper_sft.py" eval \
-        --base_model_name_or_path Qwen/Qwen2.5-7B-Instruct \
-        --model_name_or_path "$1" --output_dir "$2" \
-        --dataset stratgeqa_agent --add_soft_prompts True \
-        --parameter_efficient_mode lora+prompt-tuning \
-        --extract_step_type_tokens memory --load_in_8bit True \
-        --decoding_scheme greedy --batch_size 64 --max_length 850 \
-        --num_test 1200 --seed 300
-}
-evaluate_checkpoint "$out/sft/checkpoint-100" "$results/sft"
-evaluate_checkpoint "$out/grpo" "$results/grpo"
-echo "$results"
-```
-
-Each run prints `Accuracy` and `num test`. The evaluator saves the decoded text and correctness label for each question under the corresponding results directory in `stratgeqa_agent/Qwen/Qwen2.5-7B-Instruct_output.json`.
+Both scripts accept a run directory as their first argument. For example, use `bash "$rl/eval.sh" /path/to/run` to evaluate an existing run with the same directory structure.

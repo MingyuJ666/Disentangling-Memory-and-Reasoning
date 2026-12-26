@@ -38,10 +38,6 @@ def run(groups, evaluate, max_length, sft, int8, new_tokens=256, process_weight=
     print(f"{type(dataset).__name__} {split} rows={len(rows)} sft={sft} "
           f"process_weight={process_weight} new_tokens={new_tokens}", flush=True)
     ids = check_ids(tokenizer, " ".join(prompts.values()).split())
-    if int8:
-        from model import load_model
-        from paper_sft import align_int8
-        load_model.align_base = align_int8
     base = MyAutoModelForCausalLM.from_pretrained(
         pretrained_model_name_or_path=MODEL, device_map="cuda", load_in_8bit=int8,
         torch_dtype=torch.float32 if int8 else torch.bfloat16,
