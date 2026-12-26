@@ -187,6 +187,7 @@ Use analysis.ipynb to generate an attention map.
 
 ### Reinforcement Learning (Future Plans):
 
+here’s a [small RL demo](docs/rl%20%28future%20direction%29/README.md)!
 
 ### Citation
 If you find the code is valuable, please use this citation.
