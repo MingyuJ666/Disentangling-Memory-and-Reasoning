@@ -4,7 +4,6 @@ Accuracy is the number of correct predictions divided by the number of predictio
 
 ## Counts per model
 
-These counts come from the [November 2024 prediction files](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/tree/e8bf32a24a9aa1164fd949560de4fa1c6994bd6a/save_data) for Llama 2 7B, Llama 3.1 8B, and Qwen2.5 7B. The StrategyQA and CommonsenseQA counts differ from those in [Appendix C.1](https://aclanthology.org/2025.acl-long.84.pdf#page=15).
 
 | Dataset | Input questions | Predictions scored | Distinct questions scored |
 | --- | ---: | ---: | ---: |
