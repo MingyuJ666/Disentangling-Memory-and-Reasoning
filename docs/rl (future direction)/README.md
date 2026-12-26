@@ -20,13 +20,9 @@ rl="docs/rl (future direction)"
 # SFT to step 100, then GRPO
 bash "$rl/train.sh"
 bash "$rl/eval.sh"
-
-# Longer SFT baseline, stopping at step 534
-bash "$rl/train.sh" --sft-534 "$rl/run-sft-534"
-bash "$rl/eval.sh" --sft-534 "$rl/run-sft-534"
 ```
 
-[train.sh](train.sh) calls [train.py](../../train.py) and, for the first experiment, [grpo.py](grpo.py). GRPO samples four completions of up to 512 new tokens for each of 1,603 questions and takes 51 optimizer steps. A correct final answer earns 1 point. The [process reward](process_reward.py) adds up to 0.25 for ordered word and bigram overlap with reference steps of the same type.
+[train.sh](train.sh) calls [train.py](../../train.py) then [grpo.py](grpo.py). GRPO samples four completions of up to 512 new tokens for each of 1,603 questions and takes 51 optimizer steps. A correct final answer earns 1 point. The [process reward](process_reward.py) adds up to 0.25 for ordered word and bigram overlap with reference steps of the same type.
 
 Both `train.sh` and `grpo.py` accept `--freeze-step-embeddings` (default) or `--train-step-embeddings`. The latter updates the input and output rows for four memory and four reason tokens alongside LoRA. Other prompt rows and the output bias remain frozen.
 

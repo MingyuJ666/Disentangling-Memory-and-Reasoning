@@ -6,13 +6,8 @@ cd "$rl/../.."
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
-steps=100
-if [[ ${1:-} == --sft-534 ]]; then
-    steps=534
-    shift
-fi
 if (( $# > 1 )) || [[ ${1:-} == -* ]]; then
-    echo "Usage: eval.sh [--sft-534] [run-dir]" >&2
+    echo "Usage: eval.sh [run-dir]" >&2
     exit 2
 fi
 out="${1:-$rl/run-strategyqa}"
@@ -28,11 +23,9 @@ settings=(
     --max_length 850 --num_test 1200 --seed 300
 )
 
-echo "Evaluating SFT step $steps"
+echo "Evaluating SFT step 100"
 python eval.py "${settings[@]}" \
-    --model_name_or_path "$out/sft/checkpoint-$steps" --output_dir "$results/sft"
-
-if [[ $steps == 534 ]]; then exit 0; fi
+    --model_name_or_path "$out/sft/checkpoint-100" --output_dir "$results/sft"
 
 echo "Evaluating GRPO"
 python eval.py "${settings[@]}" \
