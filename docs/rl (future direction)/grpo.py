@@ -40,8 +40,19 @@ def enable_step_embeddings(model, tokenizer, prompts):
     print(f"Trainable input/output prompt rows: {rows}")
 
 
+def epoch_batches(rows, batch_size, num_epochs):
+    # The first shuffle happens before selecting the optional subset.
+    for epoch in range(1, num_epochs + 1):
+        if epoch > 1:
+            random.shuffle(rows)
+        for start in range(0, len(rows), batch_size):
+            yield epoch, start, rows[start:start + batch_size]
+
+
 def run(groups, max_length, sft, int8, new_tokens=256, process_weight=0., output=None, batch_size=32,
-        train_step_embeddings=False):
+        train_step_embeddings=False, num_epochs=1):
+    if num_epochs < 1:
+        raise ValueError("num_epochs must be positive")
     set_seed(42)
     tokenizer = AutoTokenizer.from_pretrained(sft, padding_side="left")
     prompt_file = sft / "prompt_text.json"
@@ -78,8 +89,7 @@ def run(groups, max_length, sft, int8, new_tokens=256, process_weight=0., output
     updates = 0
 
     limit = {"max_length": max_length} if max_length else {"max_new_tokens": new_tokens}
-    for i in range(0, len(rows), batch_size):
-        batch = rows[i:i+batch_size]
+    for epoch, i, batch in epoch_batches(rows, batch_size, num_epochs):
         questions = [f"Question: {r['question']}\n " + prompts["prefix"] for r in batch]
         inputs = tokenizer(questions, padding=True, return_tensors="pt").to(model.device)
         start = inputs.input_ids.size(1)
@@ -136,7 +146,7 @@ def run(groups, max_length, sft, int8, new_tokens=256, process_weight=0., output
             updates += 1
         print(f"active={active}/{len(batch)} finished={finished}/{len(texts)} "
               f"mean_process={sum(process_values)/len(texts):.4f}")
-        print(f"train {i+len(batch)} updates={updates} scores={scores}")
+        print(f"epoch={epoch}/{num_epochs} train {i+len(batch)}/{len(rows)} updates={updates} scores={scores}")
 
     if not updates:
         raise RuntimeError("No reward variation. Try more groups.")
@@ -162,13 +172,16 @@ if __name__ == "__main__":
     parser.set_defaults(train_step_embeddings=False)
     parser.add_argument("--int8", action="store_true")
     parser.add_argument("--sft", type=Path, default=HERE / "run-strategyqa/sft/checkpoint-100", help="SFT checkpoint with soft prompts")
-    parser.add_argument("--groups", type=int, help="Number of questions (default: one epoch)")
+    parser.add_argument("--num-epochs", type=int, default=1, help="GRPO passes over the training set (default: 1)")
+    parser.add_argument("--groups", type=int, help="Limit training to a fixed subset of questions")
     parser.add_argument("--max-length", type=int, help="Total token budget including padded input")
     parser.add_argument("--new-tokens", type=int, default=256)
     parser.add_argument("--process-weight", type=float, default=0.)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--batch-size", type=int, default=32)
     args = parser.parse_args()
+    if args.num_epochs < 1:
+        parser.error("--num-epochs must be a positive integer")
     if not 0 <= args.process_weight < 1 or min(args.batch_size, args.new_tokens) < 1:
         parser.error("Check reward weight and batch/token limits")
     run(**vars(args))

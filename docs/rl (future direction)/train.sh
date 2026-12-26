@@ -6,14 +6,27 @@ cd "$rl/../.."
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+num_epochs=2
 step_args=()
-case ${1:-} in
-    --train-step-embeddings|--freeze-step-embeddings) step_args+=("$1"); shift ;;
-esac
-if (( $# > 1 )) || [[ ${1:-} == -* ]]; then
-    echo "Usage: train.sh [--freeze-step-embeddings|--train-step-embeddings] [run-dir]" >&2
+usage() {
+    echo "Usage: train.sh [--num-epochs N] [--freeze-step-embeddings|--train-step-embeddings] [run-dir]" >&2
     exit 2
-fi
+}
+while (( $# )); do
+    case "$1" in
+        --num-epochs)
+            [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || usage
+            num_epochs="$2"
+            shift 2 ;;
+        --train-step-embeddings|--freeze-step-embeddings)
+            (( ${#step_args[@]} == 0 )) || usage
+            step_args+=("$1")
+            shift ;;
+        -*) usage ;;
+        *) break ;;
+    esac
+done
+(( $# <= 1 )) || usage
 out="${1:-$rl/run-strategyqa}"
 mkdir "$out"  # Use a fresh directory to protect existing checkpoints.
 
@@ -29,7 +42,7 @@ python train.py \
     --save_steps 100 --save_only_model True --evaluation_strategy no --seed 42 \
     --report_to none --output_dir "$out/sft"
 
-# 2. Continue from the saved SFT checkpoint for one epoch of GRPO.
+# 2. Continue from the saved SFT checkpoint for GRPO.
 python "$rl/grpo.py" \
     --sft "$out/sft/checkpoint-100" --output "$out/grpo" \
-    --int8 --new-tokens 512 --process-weight 0.25 --batch-size 32 "${step_args[@]}"
+    --num-epochs "$num_epochs" --int8 --new-tokens 512 --process-weight 0.25 --batch-size 32 "${step_args[@]}"

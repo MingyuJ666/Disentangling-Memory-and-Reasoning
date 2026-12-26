@@ -20,12 +20,14 @@ Use the [Qwen environment](../qwen/README.md) with bitsandbytes 0.48.2 and one G
 ```bash
 rl="docs/rl (future direction)"
 
-# SFT to step 100, then GRPO
-bash "$rl/train.sh"
+# SFT to step 100, then one GRPO epoch as reported above
+bash "$rl/train.sh" --num-epochs 1
 bash "$rl/eval.sh"
 ```
 
-[train.sh](train.sh) calls [train.py](../../train.py) then [grpo.py](grpo.py). GRPO samples four completions of up to 512 new tokens for each of 1,603 questions and takes 51 optimizer steps. A correct final answer earns 1 point. The [process reward](process_reward.py) adds up to 0.25 for ordered word and bigram overlap with reference steps of the same type.
+[train.sh](train.sh) calls [train.py](../../train.py) then [grpo.py](grpo.py). In the reported single-epoch runs, GRPO samples four completions of up to 512 new tokens for each of 1,603 questions and takes 51 optimizer steps. A correct final answer earns 1 point. The [process reward](process_reward.py) adds up to 0.25 for ordered word and bigram overlap with reference steps of the same type.
+
+Use `--num-epochs N` in `train.sh` or `grpo.py` to set the number of GRPO epochs. The shell script defaults to **2 epochs**. Calling `grpo.py` directly defaults to 1. For example, `bash "$rl/train.sh" --num-epochs 3 "$rl/run-three"` runs SFT once to step 100, then trains GRPO for three epochs. Each epoch reshuffles the same questions and samples fresh completions. Optimizer state carries over between epochs. Only the final adapter is saved in `grpo/`.
 
 Both `train.sh` and `grpo.py` accept `--freeze-step-embeddings` (default) or `--train-step-embeddings`. The latter updates the input and output rows for four memory and four reason tokens alongside LoRA. Other prompt rows and the output bias remain frozen.
 
