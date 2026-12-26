@@ -13,6 +13,15 @@ At step 534, GRPO corrected 49 errors and changed 47 correct answers to incorrec
 
 At step 100, SFT was still in learning rate warmup. The 20.70 percentage point gain includes a drop in missing answers from 146 to 2.
 
+## Checkpoints
+
+| Qwen2.5-7B-Instruct adapter | Git LFS file | Direct download |
+| --- | --- | --- |
+| SFT step 534 | [SFT ZIP](checkpoints/strategyqa-sft-534.zip) | [Download SFT](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/releases/download/strategyqa-534-v1/strategyqa-sft-534.zip) |
+| SFT step 534 + GRPO epoch 1 | [GRPO ZIP](checkpoints/strategyqa-grpo-534-epoch1.zip) | [Download GRPO](https://github.com/MingyuJ666/Disentangling-Memory-and-Reasoning/releases/download/strategyqa-534-v1/strategyqa-grpo-534-epoch1.zip) |
+
+Each ZIP contains the LoRA adapter, soft prompt embeddings, prompt definitions and tokenizer. Extract the archive and use the inner directory with the Qwen2.5-7B-Instruct base model and this project's soft prompt loader. Optimizer states are excluded. To verify both downloads, save [SHA256SUMS](checkpoints/SHA256SUMS) beside them and run `sha256sum -c SHA256SUMS`.
+
 ## Training Tutorial
 
 An **epoch** is one full pass through the training data. A **step** is one optimizer update. The number of steps per epoch depends on the dataset size and effective batch size.
