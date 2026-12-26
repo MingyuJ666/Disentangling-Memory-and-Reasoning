@@ -13,7 +13,7 @@ At step 534, GRPO corrected 49 errors and changed 47 correct answers to incorrec
 
 At step 100, SFT was still in learning rate warmup. The 20.70 percentage point gain includes a drop in missing answers from 146 to 2.
 
-## Training and Reproduction
+## Training Tutorial
 
 An **epoch** is one full pass through the training data. A **step** is one optimizer update. The number of steps per epoch depends on the dataset size and effective batch size.
 
@@ -51,3 +51,5 @@ bash "$rl/eval.sh" "$rl/run-step"
 The [data loader](../../load_data/preprocess.py) skips index 49 of the [cleaned test file](../../load_data/dataset_folder/StrategyQA_test_clean.json) because it has no reference steps. All four evaluations use the remaining 686 questions in file order. Zero-based index 532 also appears in training.
 
 The scorer takes the first occurrence of `The answer is: ` followed by a number, `True` or `False`. Matching ignores case, then the extracted value must equal the gold answer exactly. Missing answers count as incorrect. Intermediate steps receive no evaluation score. To verify accuracy, count exact matches against `gold` in [predictions.csv](predictions.csv) and divide by 686, including blank predictions in the denominator.
+
+Feel free to follow [@MingyuJ666](https://github.com/MingyuJ666) on GitHub for updates on our research and experiments!
