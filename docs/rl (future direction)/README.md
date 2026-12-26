@@ -13,14 +13,24 @@ At step 534, GRPO corrected 49 errors and changed 47 correct answers to incorrec
 
 At step 100, SFT was still in learning rate warmup. The 20.70 percentage point gain includes a drop in missing answers from 146 to 2.
 
-## Run the step 100 experiment
+## Training and Reproduction
+
+An **epoch** is one full pass through the training data. A **step** is one optimizer update. The number of steps per epoch depends on the dataset size and effective batch size.
+
+In [train.sh](train.sh), set `sft_epochs` to control SFT through `--num_train_epochs`, or replace `--num_train_epochs "$sft_epochs"` with `--max_steps N` to specify the number of updates. Set `grpo_epochs` to control GRPO separately.
+
+We recommend choosing the SFT checkpoint with the highest validation accuracy as the starting point for GRPO. The best step can vary across training configurations. The script starts GRPO from the final SFT weights, so set the SFT training length to match your selected checkpoint.
+
+The script defaults to one SFT epoch and two GRPO epochs. For the reported runs, we used `grpo_epochs=1`, a process reward weight of 0.25 and frozen `memory` and `reason` embeddings. Starting from step 534 in our longer SFT run, accuracy increased from 78.72% to **79.01%**.
+
+### Run the scripts
 
 Use the [Qwen environment](../qwen/README.md) with bitsandbytes 0.48.2 and one GPU. Run from the repository root. Training creates a fresh run directory. You can rerun evaluation independently on saved checkpoints.
 
 ```bash
 rl="docs/rl (future direction)"
 
-# SFT to step 100, then GRPO
+# Run SFT followed by GRPO
 bash "$rl/train.sh"
 bash "$rl/eval.sh"
 ```
