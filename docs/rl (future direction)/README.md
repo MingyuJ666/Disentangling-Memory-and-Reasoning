@@ -4,35 +4,27 @@ One direction for future work is to use reinforcement learning to teach a model 
 
 An open question is whether this feedback improves the model’s ability to distinguish recall from reasoning. We could test this by comparing against an answer-only reward and evaluating both step quality and final answer accuracy on held-out questions.
 
-## Answer-only GRPO on StrategyQA
+## StrategyQA after one epoch of SFT
 
-One epoch over 1,603 training questions produced 6,412 completions and 51 LoRA updates. Of the 1,603 groups, 915 contained both correct and incorrect answers. The starting SFT checkpoint was at step 96.
+We trained Qwen2.5-7B-Instruct with LoRA and soft prompts for approximately one epoch (100 optimizer steps), then continued from that checkpoint for one epoch of GRPO. Both evaluations used the same questions, greedy decoding, a batch size of 64 and a limit of 850 tokens including the padded input.
 
-| Greedy decoding budget | SFT correct | GRPO correct | Change | Missing answers (SFT / GRPO) |
-| --- | ---: | ---: | ---: | ---: |
-| 850 total tokens | 473/687 (68.85%) | 504/687 (73.36%) | +4.51 pp | 3 / 1 |
-| 256 new tokens | 221/687 (32.17%) | 503/687 (73.22%) | +41.05 pp | 389 / 3 |
+| Training | Correct | Accuracy | Change from SFT |
+| --- | ---: | ---: | ---: |
+| One epoch of SFT | 381/686 | 55.54% | — |
+| Same SFT checkpoint + GRPO | 523/686 | 76.24% | +20.70 pp |
 
-The 850-token comparison gives both models room to finish. At 256 new tokens the SFT model frequently failed to produce a parseable answer. Among the 298 questions with parseable answers from both models at that budget, SFT answered 221 correctly and GRPO answered 234 correctly. These results measure final answers only.
+GRPO improved final answer accuracy by 142 net correct answers in this run. The SFT checkpoint was still in learning rate warmup. This comparison does not isolate the contribution of the process reward or measure reasoning quality.
 
-One test question (index 532) also appears in training. Excluding it gives 473/686 (68.95%) for SFT and 504/686 (73.47%) for GRPO at 850 total tokens. See [per-question predictions](predictions.csv) in zero-based test file order. Empty cells indicate missing answers.
+The [paired predictions](predictions.csv) use zero-based indices from the cleaned test file. The repository evaluator skips index 49 because it has no reference steps. Index 532 also occurs in training and both models answered it correctly. Empty predictions indicate a missing answer.
 
-### Reproduce the run
+### Training and evaluation
 
-Use the [Qwen environment](../qwen/README.md) with one GPU. Start from the repository root with the Qwen2.5-7B-Instruct SFT adapter, tokenizer and soft prompts in `qwen-runs/main`. The script reads the cleaned StrategyQA splits from `load_data/dataset_folder`.
+GRPO samples four completions per question with a limit of 512 new tokens. Each completion earns 1 for a correct final answer plus up to 0.25 for matching the reference steps. The [process score](process_reward.py) matches memory and reasoning steps in order using word and bigram overlap within each step type. Only the LoRA weights are updated. The run used 1,603 training questions and 51 updates.
+
+From the repository root, use the [Qwen environment](../qwen/README.md) with bitsandbytes 0.48.2 and a single GPU.
 
 ```bash
-export PYTHONPATH=. CUDA_VISIBLE_DEVICES=0
-rl="docs/rl (future direction)"
-python -B "$rl/grpo.py"
-python -B "$rl/grpo.py" --evaluate qwen-runs/main --max-length 850
-python -B "$rl/grpo.py" --evaluate "$rl/run-YYYYMMDD-HHMMSS" --max-length 850
+bash "docs/rl (future direction)/run_strategyqa.sh"
 ```
 
-Use the directory printed by training in the last command. Add `--groups 4` to limit a command to four questions.
-
-Training shuffles the data once (seed 42). For each question, Qwen samples four completions of up to 256 tokens at temperature 1. A completion earns 1 if it ends with the correct `The answer is: True` or `The answer is: False`, and 0 otherwise. There is no process reward. Rewards are standardized within each group. Groups with identical rewards contribute zero gradient.
-
-Each batch of up to 32 questions gets one on-policy LoRA update if any group has mixed rewards. The optimizer is AdamW with learning rate 1e-5, no weight decay and gradient norm capped at 1. Soft prompts stay frozen. There is no KL penalty.
-
-Evaluation uses greedy decoding in batches of 128. The 850-token limit includes the left-padded prompt. Omit `--max-length 850` for the 256-new-token comparison. It scores the first explicit True/False answer after `The answer is:`, ignoring case. Missing answers count as incorrect.
+The script creates a fresh `run-strategyqa/` directory beside the script and stops if it already exists. It saves the SFT checkpoint at step 100 and runs both evaluations through [the repository evaluator](../../eval.py). To run an answer-only control in a separate directory, set `--process-weight` to 0 and change the output directory in the script.
