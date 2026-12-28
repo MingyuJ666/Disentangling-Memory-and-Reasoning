@@ -32,6 +32,8 @@ An **epoch** is one full pass through the training data. A **step** is one optim
 
 In [train.sh](train.sh), set `sft_epochs` to control SFT through `--num_train_epochs`, or replace `--num_train_epochs "$sft_epochs"` with `--max_steps N` to specify the number of updates. Set `grpo_epochs` to control GRPO separately. We recommend choosing the SFT checkpoint with the highest validation accuracy as the starting point for GRPO. The best step can vary across training configurations. The script starts GRPO from the final SFT weights, so set the SFT training length to match your selected checkpoint. The script defaults to one SFT epoch and two GRPO epochs. For the reported runs, we used a process reward weight of 0.25 and frozen `memory` and `reason` embeddings. Starting from step 534 in our longer SFT run, accuracy increased from 78.72% to 79.01% after one epoch and **80.03%** after two.
 
+SFT saves a checkpoint after each epoch in `sft/checkpoint-<global_step>/`. The number counts optimizer updates. The final adapter is also saved directly in `sft/` for GRPO.
+
 ### Run the scripts
 
 Use the [Qwen environment](../qwen/README.md) with bitsandbytes 0.48.2 and one GPU. Run from the repository root. Training creates a fresh run directory. You can rerun evaluation independently on saved checkpoints.

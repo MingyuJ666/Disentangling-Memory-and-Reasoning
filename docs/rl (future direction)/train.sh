@@ -20,7 +20,7 @@ fi
 out="${1:-$rl/run-strategyqa}"
 mkdir "$out"  # Use a fresh directory to protect existing checkpoints.
 
-# 1. Train SFT and save the final adapter in sft/.
+# 1. Save a checkpoint after each SFT epoch and the final adapter in sft/.
 python train.py \
     --model_name_or_path Qwen/Qwen2.5-7B-Instruct \
     --dataset stratgeqa_agent --add_soft_prompts True \
@@ -28,7 +28,7 @@ python train.py \
     --num_general_prefix_tokens 3 --num_special_prefix_tokens 4 --lora_module mlp \
     --model_max_length 850 --per_device_train_batch_size 1 --gradient_accumulation_steps 16 \
     --learning_rate 2e-4 --warmup_steps 1000 --lr_scheduler_type cosine --optim adamw_torch \
-    --weight_decay 0 --int8_training True --fp16 True --num_train_epochs "$sft_epochs" --save_strategy no \
+    --weight_decay 0 --int8_training True --fp16 True --num_train_epochs "$sft_epochs" --save_strategy epoch \
     --evaluation_strategy no --seed 42 \
     --report_to none --output_dir "$out/sft"
 

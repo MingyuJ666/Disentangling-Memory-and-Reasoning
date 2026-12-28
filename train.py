@@ -76,7 +76,7 @@ class TrainingArguments(transformers.TrainingArguments):
     int8_training: Optional[bool] = field(default=False)
     load_in_16fp: Optional[bool] = field(default=False)
     load_in_32fp: Optional[bool] = field(default=False)
-    num_train_epochs: Optional[int] = field(default=1)
+    num_train_epochs: Optional[float] = field(default=1.0)
 
 
 def print_trainable_parameters(model):
