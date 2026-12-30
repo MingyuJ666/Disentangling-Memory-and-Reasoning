@@ -2,6 +2,12 @@
 
 Qwen2.5-7B-Instruct reached **80.03% (549/686)** after two epochs of GRPO starting from SFT checkpoint 534. All GRPO runs used **a final answer reward plus a process reward** (weight 0.25). We updated only LoRA weights and **froze the input embeddings and output projection rows for all `memory` and `reason` tokens**.
 
+This is **GRPO with reference-based CoT supervision**, where the model is still encouraged to follow the reference CoT, much like in SFT.
+
+```math
+R = \underbrace{\mathbb{1}[\hat{y}=y^{\ast}]}_{\text{Answer Reward}} + 0.25 \cdot \underbrace{\text{Overlap}(\widehat{\text{CoT}}, \text{CoT}^{\ast})}_{\text{Process Reward}}
+```
+
 | Model | Correct | Accuracy | Missing answers | [CSV column](predictions.csv) |
 | --- | ---: | ---: | ---: | --- |
 | SFT, step 100 | 381/686 | 55.54% | 146 | `sft` |
